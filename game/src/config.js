@@ -56,8 +56,8 @@ export const FORMATIONS = {
 };
 
 export const DIFFICULTY = {
-  amateur: { label: 'Amateur', press: 0.55, shootRange: 300, passError: 0.16, gk: 0.55 },
-  pro: { label: 'Pro', press: 0.95, shootRange: 380, passError: 0.07, gk: 0.85 },
+  amateur: { label: 'Amateur', press: 0.55, shootRange: 340, passError: 0.16, gk: 0.55 },
+  pro: { label: 'Pro', press: 0.95, shootRange: 400, passError: 0.07, gk: 0.85 },
 };
 
 export const TUNING = {
@@ -71,8 +71,10 @@ export const TUNING = {
   shotBase: 560,
   shotCharge: 420,         // extra speed at full charge
   dribbleDistance: 26,     // ball stays this far ahead of the carrier
-  tackleRange: 26,
-  tackleCooldown: 0.9,
+  tackleRange: 24,
+  tackleCooldown: 1.6,
+  tackleSuccess: 0.55, // a tackle wins the ball a little over half the time
+  receiveShield: 0.6,  // seconds a fresh receiver cannot be tackled
   staminaSprintDrain: 20,  // per second
   staminaRegen: 7,
   staminaLow: 30,          // below this, speed and passing suffer

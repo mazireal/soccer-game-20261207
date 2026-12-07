@@ -208,16 +208,21 @@ export class Match {
       else updateOutfieldAI(p, ctx, dt);
     }
 
-    // Tackles by AI defenders near the carrier.
-    for (const p of this.players) {
-      if (p.team === 'away' && this.carrier && this.carrier.team === 'home') {
-        if (tryTackle(p, this.carrier, this.ball, dt)) {
-          this.carrier = p;
-          p.hasBall = true;
-          this.stats.tackles.away++;
-        }
+    // Tackles by AI defenders near the carrier: only the nearest defender
+    // challenges each frame, so possession is not stripped every instant.
+    if (this.carrier && this.carrier.team === 'home') {
+      const hunter = nearestPlayer(this.players, 'away', this.carrier.x, this.carrier.y);
+      if (hunter && tryTackle(hunter, this.carrier, this.ball, dt)) {
+        this.carrier = hunter;
+        hunter.hasBall = true;
+        this.stats.tackles.away++;
       }
     }
+
+    // A pass, a shot or a tackle clears the old carrier's flag; the match
+    // follows the flag, so a carrier that no longer has the ball stops
+    // pinning it and the ball travels free.
+    if (this.carrier && !this.carrier.hasBall) this.carrier = null;
 
     // Ball carrier dribble: the ball sticks just ahead of the carrier.
     if (this.carrier) {
@@ -235,6 +240,7 @@ export class Match {
 
     // Goalkeeper or defender touching a loose ball claims it.
     keepPlayersInPitch(this.players);
+    for (const p of this.players) p.shieldTimer = Math.max(0, (p.shieldTimer || 0) - dt);
     this.updateClock(dt);
     this.updateCrowd(dt);
     this.crowdExcitement = Math.max(0, this.crowdExcitement - dt * 0.25);
@@ -302,6 +308,7 @@ export class Match {
       if (dist(p.x, p.y, this.ball.x, this.ball.y) < PLAYER_R + BALL_R + 4) {
         // Goalkeepers claim loose balls in their box; outfield players trap them.
         p.hasBall = true;
+        p.shieldTimer = TUNING.receiveShield; // a fresh receiver cannot be tackled at once
         this.carrier = p;
         if (p.team === 'home') this.controlled = p.role === 'out' ? p : this.controlled;
         this.ball.vx = 0; this.ball.vy = 0;
@@ -325,7 +332,7 @@ export class Match {
         this.clock = 0;
         this.screen = SCREENS.HALF;
         this.sounds.whistle(2);
-        this.banner = { text: 'HALF TIME', sub: 'Change tactics, then kick off the second half', timer: 999 };
+        this.banner = null; // the half-time screen speaks for itself; no banner over it
         this.resetPositions('away');
       } else {
         this.endMatch();
@@ -395,6 +402,7 @@ export class Match {
     if (!taker) return;
     taker.x = x; taker.y = y;
     taker.hasBall = true;
+    taker.shieldTimer = TUNING.receiveShield;
     this.carrier = taker;
     this.ball.x = x + (taker.team === 'home' ? 16 : -16);
     this.ball.y = y;
@@ -405,6 +413,8 @@ export class Match {
 
   endMatch() {
     this.screen = SCREENS.FULL;
+    this.banner = null; // no banner may freeze over the full-time stats
+    this.goalBanner = null;
     this.sounds.whistle(3);
     const home = this.players.filter((p) => p.team === 'home');
     const motm = home.concat(this.players.filter((p) => p.team === 'away'))

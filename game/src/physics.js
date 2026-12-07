@@ -16,6 +16,7 @@ export function makePlayer(team, number, role, x, y) {
     speed: 0,
     hasBall: false,
     tackleTimer: 0,
+    shieldTimer: 0, // brief no-tackle window after receiving the ball
     diveTimer: 0,
     diveX: 0, diveY: 0,
   };
@@ -75,11 +76,12 @@ export function updateBall(ball, dt) {
 
 // Where the ball is relative to the goals. Returns 'goal-home' | 'goal-away' |
 // 'out-left' | 'out-right' | 'out-top' | 'out-bottom' | 'in'.
+// The goal is checked FIRST, at the goal line itself: a ball that crosses the
+// line inside the mouth is a goal, never a goal kick or a corner.
 export function ballStatus(ball) {
   const inMouth = Math.abs(ball.y - (PITCH.y + PITCH.h / 2)) < GOAL.halfWidth;
-  // Home attacks right, so the right net is the one home scores in.
-  if (ball.x < PITCH.x - GOAL.depth - 4 && inMouth) return 'goal-away';
-  if (ball.x > PITCH.x + PITCH.w + GOAL.depth + 4 && inMouth) return 'goal-home';
+  if (inMouth && ball.x < PITCH.x) return 'goal-away'; // into the left net
+  if (inMouth && ball.x > PITCH.x + PITCH.w) return 'goal-home'; // into the right net
   if (ball.x < PITCH.x - BALL_R) return 'out-left';
   if (ball.x > PITCH.x + PITCH.w + BALL_R) return 'out-right';
   if (ball.y < PITCH.y - BALL_R) return 'out-top';
@@ -106,13 +108,17 @@ export function nearestPlayer(players, team, x, y, exclude = null) {
   return best;
 }
 
-// Tackle: a defender within range of the carrier can win the ball.
+// Tackle: a defender within range of the carrier can win the ball. A tackle is
+// a gamble, not a guarantee: it can miss, and a fresh receiver is shielded
+// briefly so a pass can be controlled before the next challenge.
 export function tryTackle(defender, carrier, ball, dt) {
   defender.tackleTimer = Math.max(0, defender.tackleTimer - dt);
   if (defender.tackleTimer > 0) return false;
   if (!carrier || carrier.team === defender.team) return false;
+  if (carrier.shieldTimer > 0) return false;
   if (dist(defender.x, defender.y, carrier.x, carrier.y) > TUNING.tackleRange + PLAYER_R) return false;
   defender.tackleTimer = TUNING.tackleCooldown;
+  if (Math.random() > TUNING.tackleSuccess) return false;
   const angle = Math.atan2(ball.y - defender.y, ball.x - defender.x);
   kickBall(ball, angle, 260, defender);
   carrier.hasBall = false;

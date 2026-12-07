@@ -67,7 +67,7 @@ export function updateOutfieldAI(p, ctx, dt) {
     const dGoal = dist(p.x, p.y, oppGoal.x, oppGoal.y);
     const presser = nearestPlayer(players, team === 'home' ? 'away' : 'home', p.x, p.y);
     const pressed = presser && dist(presser.x, presser.y, p.x, p.y) < 70;
-    if (dGoal < difficulty.shootRange && Math.abs(p.y - (PITCH.y + PITCH.h / 2)) < 190) {
+    if (dGoal < difficulty.shootRange && Math.abs(p.y - (PITCH.y + PITCH.h / 2)) < 230) {
       const aim = angleTo(p.x, p.y, oppGoal.x + (team === 'home' ? 8 : -8), oppGoal.y + (Math.random() - 0.5) * 50);
       launchShot(ball, aim, TUNING.shotBase + 260, 0.6);
       p.hasBall = false;
