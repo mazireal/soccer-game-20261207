@@ -50,6 +50,19 @@ function handleClick(click) {
     match.setDifficulty(id.slice(5));
     return;
   }
+  if (id.startsWith('mode:')) {
+    match.setMode(id.slice(5));
+    return;
+  }
+  if (id.startsWith('weather:')) {
+    match.setWeather(id.slice(8));
+    return;
+  }
+  if (id.startsWith('pen:')) {
+    if (id === 'pen:fulltime') match.finishShootout();
+    else match.takePenaltyKick(id.slice(4));
+    return;
+  }
   if (id === 'start') { input.consumeEdges(); match.startMatch(); }
   if (id === 'resume') match.resumeSecondHalf();
   if (id === 'restart') {
@@ -66,7 +79,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   // Clicks on menus are handled here; clicks on the pitch go to the match.
-  if (input.click && (match.screen === SCREENS.MENU || match.screen === SCREENS.HALF || match.screen === SCREENS.FULL)) {
+  if (input.click && (match.screen === SCREENS.MENU || match.screen === SCREENS.HALF || match.screen === SCREENS.FULL || match.screen === SCREENS.SHOOTOUT)) {
     const click = input.click;
     input.click = null;
     handleClick(click);

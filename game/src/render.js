@@ -3,6 +3,10 @@
 import { CANVAS_W, CANVAS_H, PITCH, GOAL, BALL_R, PLAYER_R, TEAMS, FORMATIONS, TUNING, STADIUM, COMPETITION } from './config.js';
 import { clamp } from './random.js';
 import { SCREENS } from './match.js';
+import { WEATHER } from './conditions.js';
+import { xiLine } from './ratings.js';
+import { bracketLines, cupStageLabel } from './cup.js';
+import { tallyMarks } from './shootout.js';
 
 const FONT = '"Segoe UI", system-ui, sans-serif';
 
@@ -22,11 +26,13 @@ export class Renderer {
     this.drawGoals();
     this.drawPlayers(match);
     this.drawBall(match);
+    if (WEATHER[match.weatherKey]?.rain) this.drawRain();
     this.drawScoreboard(match);
     this.drawHud(match, input);
     if (match.screen === SCREENS.MENU) this.drawMenu(match);
     if (match.screen === SCREENS.HALF) this.drawHalfTime(match);
     if (match.screen === SCREENS.FULL) this.drawFullTime(match);
+    if (match.screen === SCREENS.SHOOTOUT) this.drawShootout(match);
     if (match.screen === SCREENS.PAUSED) this.drawPaused();
     if (match.goalBanner) this.drawCentreBanner(match.goalBanner.text, match.goalBanner.sub, '#ffd23f');
     else if (match.banner) this.drawCentreBanner(match.banner.text, match.banner.sub, '#ffffff');
@@ -258,9 +264,11 @@ export class Renderer {
     ctx.fillStyle = '#9db8a4';
     ctx.font = `13px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${COMPETITION} · ${STADIUM}`, 24, 52);
+    const cupLabel = match.cup ? ` · ${cupStageLabel(match.cup)}` : '';
+    ctx.fillText(`${COMPETITION} · ${STADIUM}${cupLabel}`, 24, 52);
     ctx.textAlign = 'right';
-    ctx.fillText(`Tactic: ${FORMATIONS[match.formationKey].name} · ${match.difficulty.label}`, CANVAS_W - 24, 52);
+    const weather = WEATHER[match.weatherKey];
+    ctx.fillText(`Tactic: ${FORMATIONS[match.formationKey].name} · ${match.difficulty.label} · ${weather ? weather.label : 'CLEAR'}`, CANVAS_W - 24, 52);
   }
 
   drawHud(match, input) {
@@ -270,19 +278,20 @@ export class Renderer {
     const c = match.controlled;
     if (c) {
       ctx.fillStyle = 'rgba(8,20,12,0.9)';
-      ctx.fillRect(24, CANVAS_H - 46, 260, 30);
+      ctx.fillRect(24, CANVAS_H - 46, 330, 30);
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold 14px ${FONT}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`#${c.number} ${c.name}`, 34, CANVAS_H - 31);
+      const ovr = c.rating ? ` · OVR ${c.rating.ovr}` : '';
+      ctx.fillText(`#${c.number} ${c.name}${ovr}`, 34, CANVAS_H - 31);
       ctx.fillStyle = '#243b2c';
-      ctx.fillRect(150, CANVAS_H - 38, 110, 14);
+      ctx.fillRect(215, CANVAS_H - 38, 110, 14);
       ctx.fillStyle = c.stamina < TUNING.staminaLow ? '#ff922b' : '#51cf66';
-      ctx.fillRect(150, CANVAS_H - 38, 110 * (c.stamina / 100), 14);
+      ctx.fillRect(215, CANVAS_H - 38, 110 * (c.stamina / 100), 14);
       ctx.fillStyle = '#ffffff';
       ctx.font = `11px ${FONT}`;
-      ctx.fillText('STAMINA', 150, CANVAS_H - 18);
+      ctx.fillText('STAMINA', 215, CANVAS_H - 18);
     }
     // Controls hint, bottom right.
     ctx.fillStyle = 'rgba(8,20,12,0.9)';
@@ -364,34 +373,74 @@ export class Renderer {
     ctx.fillText('Shomal Stars  vs  Alborz Eagles', CANVAS_W / 2, 200);
     ctx.fillStyle = '#cfe8d4';
     ctx.font = `17px ${FONT}`;
-    ctx.fillText('5v5 · 90-minute match · 3 tactics · 11 players · stamina, passing & charged shots', CANVAS_W / 2, 236);
+    ctx.fillText('5v5 · 90-minute match · 6 tactics · player ratings · rain, wind & penalties', CANVAS_W / 2, 236);
     ctx.fillText('Win the cup on the Caspian coast — Babolsar, Mazandaran', CANVAS_W / 2, 262);
+    // The home XI, best rated first: ratings are part of the game.
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = `bold 15px ${FONT}`;
+    ctx.fillText(`SHOMAL XI   ${xiLine(match.players, 'home')}`, CANVAS_W / 2, 290);
 
-    // Tactic picker.
+    // Tactic picker: six formations, two rows of three.
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 18px ${FONT}`;
-    ctx.fillText('YOUR TACTIC', CANVAS_W / 2, 316);
+    ctx.fillText('YOUR TACTIC', CANVAS_W / 2, 320);
     const keys = Object.keys(FORMATIONS);
     keys.forEach((key, i) => {
-      const x = CANVAS_W / 2 - 330 + i * 230;
-      this.button(x, 336, 210, 46, FORMATIONS[key].name, `tactic:${key}`, match.formationKey === key);
-      ctx.fillStyle = '#cfe8d4';
-      ctx.font = `13px ${FONT}`;
-      ctx.fillText(FORMATIONS[key].blurb, x + 105, 402);
+      const row = Math.floor(i / 3);
+      const col = i % 3;
+      const x = CANVAS_W / 2 - 330 + col * 230;
+      const y = 338 + row * 52;
+      this.button(x, y, 210, 44, FORMATIONS[key].name, `tactic:${key}`, match.formationKey === key);
     });
+    ctx.fillStyle = '#cfe8d4';
+    ctx.font = `13px ${FONT}`;
+    ctx.fillText(FORMATIONS[match.formationKey].blurb, CANVAS_W / 2, 452);
+
+    // Mode picker: one match, or a four-team cup run.
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.fillText('MODE', CANVAS_W / 2, 482);
+    this.button(CANVAS_W / 2 - 310, 500, 300, 44, 'Single Match', 'mode:single', match.modeKey === 'single');
+    this.button(CANVAS_W / 2 + 10, 500, 300, 44, 'Cup Run — 4 teams', 'mode:cup', match.modeKey === 'cup');
+
+    // Weather picker: the Caspian coast is not always calm.
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.fillText('WEATHER', CANVAS_W / 2, 574);
+    const wkeys = Object.keys(WEATHER);
+    wkeys.forEach((key, i) => {
+      const x = CANVAS_W / 2 - 330 + i * 230;
+      this.button(x, 592, 210, 44, WEATHER[key].name, `weather:${key}`, match.weatherKey === key);
+    });
+    ctx.fillStyle = '#cfe8d4';
+    ctx.font = `13px ${FONT}`;
+    ctx.fillText(WEATHER[match.weatherKey].blurb, CANVAS_W / 2, 652);
 
     // Difficulty picker.
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 18px ${FONT}`;
-    ctx.fillText('OPPONENT', CANVAS_W / 2, 448);
-    this.button(CANVAS_W / 2 - 220, 468, 200, 46, 'Amateur', 'diff:amateur', match.difficultyKey === 'amateur');
-    this.button(CANVAS_W / 2 + 20, 468, 200, 46, 'Pro', 'diff:pro', match.difficultyKey === 'pro');
+    ctx.fillText('OPPONENT', CANVAS_W / 2, 682);
+    this.button(CANVAS_W / 2 - 220, 700, 200, 44, 'Amateur', 'diff:amateur', match.difficultyKey === 'amateur');
+    this.button(CANVAS_W / 2 + 20, 700, 200, 44, 'Pro', 'diff:pro', match.difficultyKey === 'pro');
 
-    this.button(CANVAS_W / 2 - 140, 556, 280, 60, '▶  KICK OFF', 'start', true);
-    ctx.fillStyle = '#9db8a4';
-    ctx.font = `14px ${FONT}`;
-    ctx.fillText('WASD / arrows move · X pass · hold C to charge a shot · Shift sprint · Q switch player · click to shoot', CANVAS_W / 2, 650);
-    ctx.fillText('Mouse: click a player to control them. P pauses. M mutes.', CANVAS_W / 2, 674);
+    this.button(CANVAS_W / 2 - 140, 756, 280, 40, '▶  KICK OFF', 'start', true);
+
+    // The cup bracket, when a cup run is picked: the road to the trophy.
+    if (match.modeKey === 'cup') {
+      const lines = bracketLines(match.cup);
+      ctx.fillStyle = 'rgba(8,20,12,0.92)';
+      ctx.fillRect(24, 320, 272, 30 + lines.length * 24);
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(24, 320, 272, 30 + lines.length * 24);
+      ctx.textAlign = 'left';
+      lines.forEach((line, i) => {
+        ctx.fillStyle = i === 0 ? '#ffd23f' : '#ffffff';
+        ctx.font = i === 0 ? `bold 15px ${FONT}` : `14px ${FONT}`;
+        ctx.fillText(line, 40, 342 + i * 24);
+      });
+      ctx.textAlign = 'center';
+    }
   }
 
   drawHalfTime(match) {
@@ -414,10 +463,12 @@ export class Renderer {
     ctx.fillText('CHANGE TACTIC FOR THE SECOND HALF', CANVAS_W / 2, 330);
     const keys = Object.keys(FORMATIONS);
     keys.forEach((key, i) => {
-      const x = CANVAS_W / 2 - 330 + i * 230;
-      this.button(x, 352, 210, 46, FORMATIONS[key].name, `tactic:${key}`, match.formationKey === key);
+      const row = Math.floor(i / 3);
+      const col = i % 3;
+      const x = CANVAS_W / 2 - 330 + col * 230;
+      this.button(x, 352 + row * 52, 210, 44, FORMATIONS[key].name, `tactic:${key}`, match.formationKey === key);
     });
-    this.button(CANVAS_W / 2 - 160, 452, 320, 60, '▶  SECOND HALF', 'resume', true);
+    this.button(CANVAS_W / 2 - 160, 480, 320, 60, '▶  SECOND HALF', 'resume', true);
   }
 
   drawFullTime(match) {
@@ -429,13 +480,13 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffd23f';
     ctx.font = `bold 22px ${FONT}`;
-    ctx.fillText('FULL TIME', CANVAS_W / 2, 84);
+    ctx.fillText('FULL TIME', CANVAS_W / 2, 78);
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 58px ${FONT}`;
-    ctx.fillText(`${TEAMS.home.short} ${match.score.home} – ${match.score.away} ${TEAMS.away.short}`, CANVAS_W / 2, 142);
+    ctx.fillText(`${TEAMS.home.short} ${match.score.home} – ${match.score.away} ${TEAMS.away.short}`, CANVAS_W / 2, 134);
     ctx.fillStyle = '#f5d76e';
     ctx.font = `bold 24px ${FONT}`;
-    ctx.fillText(ft.result, CANVAS_W / 2, 192);
+    ctx.fillText(ft.result, CANVAS_W / 2, 182);
     // Score receipt: the stats grid.
     const rows = [
       ['Possession', `${match.stats.possession.home}%`, `${match.stats.possession.away}%`],
@@ -446,8 +497,8 @@ export class Renderer {
     ];
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 20px ${FONT}`;
-    ctx.fillText('MATCH STATS', CANVAS_W / 2, 248);
-    let y = 284;
+    ctx.fillText('MATCH STATS', CANVAS_W / 2, 226);
+    let y = 254;
     for (const [label, h, a] of rows) {
       ctx.font = `17px ${FONT}`;
       ctx.fillStyle = '#cfe8d4';
@@ -459,17 +510,58 @@ export class Renderer {
       ctx.textAlign = 'left';
       ctx.fillText(a, CANVAS_W / 2 + 130, y);
       ctx.textAlign = 'center';
-      y += 34;
+      y += 30;
+    }
+    // Who scored, and when.
+    const scorers = match.players
+      .filter((p) => (p.goalsScored || 0) > 0)
+      .sort((a, b) => (b.goalsScored || 0) - (a.goalsScored || 0))
+      .map((p) => `${p.name} ${p.goalsAt.join(', ')}`);
+    if (scorers.length > 0) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `17px ${FONT}`;
+      ctx.fillText(`Scorers: ${scorers.join('  ·  ')}`, CANVAS_W / 2, y + 8);
+      y += 30;
+    }
+    // The home XI, player by player: rating, goals, assists.
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.fillText('SHOMAL STARS — PLAYER RATINGS', CANVAS_W / 2, y + 10);
+    y += 34;
+    const xi = match.players
+      .filter((p) => p.team === 'home')
+      .sort((a, b) => (b.rating?.ovr ?? 0) - (a.rating?.ovr ?? 0));
+    ctx.font = `15px ${FONT}`;
+    for (const p of xi) {
+      const line = `#${p.number} ${p.name} — OVR ${p.rating?.ovr ?? ''} · ${p.goalsScored || 0} goal${(p.goalsScored || 0) === 1 ? '' : 's'} · ${p.assists || 0} assist${(p.assists || 0) === 1 ? '' : 's'}`;
+      ctx.fillStyle = p === ft.motm ? '#ffd23f' : '#cfe8d4';
+      ctx.fillText(line, CANVAS_W / 2, y);
+      y += 20;
+    }
+    // The shootout, when the match was settled from the spot.
+    if (ft.shootout) {
+      ctx.fillStyle = '#ffd23f';
+      ctx.font = `bold 18px ${FONT}`;
+      ctx.fillText(`Penalties ${ft.shootout.home}–${ft.shootout.away}`, CANVAS_W / 2, y + 12);
+      y += 30;
+    }
+    // Where the cup run stands now.
+    if (ft.cupLine) {
+      ctx.fillStyle = '#f5d76e';
+      ctx.font = `bold 18px ${FONT}`;
+      ctx.fillText(ft.cupLine, CANVAS_W / 2, y + 12);
+      y += 30;
     }
     if (ft.motm) {
       ctx.fillStyle = '#ffd23f';
       ctx.font = `bold 20px ${FONT}`;
       ctx.fillText(`★ Man of the Match: #${ft.motm.number} ${ft.motm.name} (${TEAMS[ft.motm.team].name})`, CANVAS_W / 2, y + 16);
+      y += 30;
     }
-    this.button(CANVAS_W / 2 - 140, 620, 280, 56, '↻  PLAY AGAIN', 'restart', true);
+    this.button(CANVAS_W / 2 - 140, y + 18, 280, 52, '↻  PLAY AGAIN', 'restart', true);
     ctx.fillStyle = '#9db8a4';
     ctx.font = `14px ${FONT}`;
-    ctx.fillText('Caspian Cup · Caspian Coast Stadium, Babolsar', CANVAS_W / 2, 706);
+    ctx.fillText('Caspian Cup · Caspian Coast Stadium, Babolsar', CANVAS_W / 2, y + 88);
   }
 
   drawPaused() {
@@ -484,5 +576,68 @@ export class Renderer {
     ctx.font = `18px ${FONT}`;
     ctx.fillStyle = '#cfe8d4';
     ctx.fillText('Press P to resume', CANVAS_W / 2, CANVAS_H / 2 + 36);
+  }
+
+  // Rain on the lens: short diagonal streaks, different every frame.
+  drawRain() {
+    const ctx = this.ctx;
+    const t = performance.now() / 1000;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 90; i++) {
+      const x = ((i * 977) % CANVAS_W + t * 140) % CANVAS_W;
+      const y = ((i * 571) % CANVAS_H + t * 520) % CANVAS_H;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 7, y + 16);
+      ctx.stroke();
+    }
+  }
+
+  // The shootout: the tally, the kick in hand, and the corner to aim at.
+  drawShootout(match) {
+    const ctx = this.ctx;
+    const s = match.shootout;
+    if (!s) return;
+    ctx.fillStyle = 'rgba(6,18,10,0.88)';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = `bold 22px ${FONT}`;
+    ctx.fillText('PENALTY SHOOTOUT', CANVAS_W / 2, 110);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 54px ${FONT}`;
+    ctx.fillText(`${TEAMS.home.short} ${match.score.home} – ${match.score.away} ${TEAMS.away.short}`, CANVAS_W / 2, 172);
+    ctx.fillStyle = '#f5d76e';
+    ctx.font = `bold 22px ${FONT}`;
+    ctx.fillText('Level after 90 minutes — five kicks each, then sudden death.', CANVAS_W / 2, 222);
+    // The tally: one mark per kick taken.
+    ctx.font = `bold 30px ${FONT}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`SHOMAL   ${tallyMarks(s.home) || '—'}`, CANVAS_W / 2, 300);
+    ctx.fillText(`ALBORZ   ${tallyMarks(s.away) || '—'}`, CANVAS_W / 2, 344);
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = `bold 24px ${FONT}`;
+    ctx.fillText(`Round ${Math.min(s.round, 5)} of 5`, CANVAS_W / 2, 400);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `20px ${FONT}`;
+    ctx.fillText(s.message, CANVAS_W / 2, 440);
+    if (s.phase === 'user') {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 18px ${FONT}`;
+      ctx.fillText('PICK A CORNER', CANVAS_W / 2, 500);
+      this.button(CANVAS_W / 2 - 330, 524, 200, 56, '◀  LEFT', 'pen:left', false);
+      this.button(CANVAS_W / 2 - 100, 524, 200, 56, 'CENTRE', 'pen:centre', false);
+      this.button(CANVAS_W / 2 + 130, 524, 200, 56, 'RIGHT  ▶', 'pen:right', false);
+      ctx.fillStyle = '#cfe8d4';
+      ctx.font = `15px ${FONT}`;
+      ctx.fillText('The keeper guesses a corner. Wrong way, and it is a goal.', CANVAS_W / 2, 616);
+    } else if (s.phase === 'done') {
+      ctx.fillStyle = '#ffd23f';
+      ctx.font = `bold 26px ${FONT}`;
+      ctx.fillText(s.winner === 'home' ? 'Shomal Stars win the shootout!' : 'Alborz Eagles win the shootout.', CANVAS_W / 2, 500);
+      this.button(CANVAS_W / 2 - 160, 544, 320, 60, 'SEE FULL TIME  ▶', 'pen:fulltime', true);
+    }
   }
 }

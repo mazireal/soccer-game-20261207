@@ -19,6 +19,10 @@ export function makePlayer(team, number, role, x, y) {
     shieldTimer: 0, // brief no-tackle window after receiving the ball
     diveTimer: 0,
     diveX: 0, diveY: 0,
+    rating: null,   // PAC / SHO / PAS / DEF, set by the match from ratings.js
+    goalsScored: 0,
+    assists: 0,
+    goalsAt: [],    // match minutes of this player's goals, e.g. ["23'", "78'"]
   };
 }
 
@@ -36,7 +40,9 @@ export function moveToward(p, tx, ty, speed, dt) {
 
 export function playerSpeedFactor(p) {
   const low = p.stamina < TUNING.staminaLow ? 0.72 + 0.28 * (p.stamina / TUNING.staminaLow) : 1;
-  return low;
+  // Pace matters: a quick player runs a little faster than a slow one.
+  const pace = p.rating ? 0.90 + p.rating.pac * 0.0018 : 1;
+  return low * pace;
 }
 
 export function updateStamina(p, sprinting, dt) {
@@ -58,12 +64,15 @@ export function launchShot(ball, angle, power, charge) {
   ball.vz = 90 + 260 * charge; // px/s upward; gravity pulls it back down
 }
 
-export function updateBall(ball, dt) {
+// A free ball rolls, rises and falls. `opts` carries the weather: rain kills
+// the roll (frictionMul > 1) and a sea wind pushes the ball sideways.
+export function updateBall(ball, dt, opts = {}) {
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
-  const damp = Math.pow(TUNING.ballFriction, dt * 60);
+  const damp = Math.pow(TUNING.ballFriction, dt * 60 * (opts.frictionMul || 1));
   ball.vx *= damp;
   ball.vy *= damp;
+  if (opts.wind) ball.vx += opts.wind * dt;
   if (ball.z > 0 || ball.vz > 0) {
     ball.z += ball.vz * dt;
     ball.vz -= 520 * dt; // gravity

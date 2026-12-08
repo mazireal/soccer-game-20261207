@@ -53,6 +53,21 @@ export const FORMATIONS = {
     blurb: 'Sit deep, hit on the break.',
     slots: [[0.10, 0.50], [0.30, 0.22], [0.30, 0.78], [0.34, 0.50], [0.55, 0.50]],
   },
+  wide: {
+    name: '2-1-1 Wide',
+    blurb: 'Stretch them down the wings.',
+    slots: [[0.10, 0.50], [0.30, 0.15], [0.30, 0.85], [0.55, 0.35], [0.55, 0.65]],
+  },
+  press: {
+    name: 'High Press',
+    blurb: 'Four up, win it high.',
+    slots: [[0.10, 0.50], [0.48, 0.25], [0.48, 0.75], [0.55, 0.50], [0.66, 0.50]],
+  },
+  sweeper: {
+    name: 'Sweeper',
+    blurb: 'A spare man behind it all.',
+    slots: [[0.10, 0.50], [0.22, 0.50], [0.38, 0.30], [0.38, 0.70], [0.52, 0.50]],
+  },
 };
 
 export const DIFFICULTY = {

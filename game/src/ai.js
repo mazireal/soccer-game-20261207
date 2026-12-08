@@ -3,6 +3,8 @@
 import { PITCH, GOAL, FORMATIONS, TUNING, DIFFICULTY } from './config.js';
 import { clamp, dist, angleTo } from './random.js';
 import { kickBall, launchShot, playerSpeedFactor, updateStamina, moveToward, nearestPlayer } from './physics.js';
+import { shotFactor, passFactor, gkFactor } from './ratings.js';
+import { weatherFor } from './conditions.js';
 
 function formationSlot(team, formationKey, index, ballX) {
   const slots = FORMATIONS[formationKey].slots[index];
@@ -32,8 +34,13 @@ export function updateGoalkeeper(gk, ball, dt, difficulty) {
   const dir = gk.team === 'home' ? 1 : -1;
   const lineX = own.x + dir * 26;
   const targetY = clamp(ball.y, PITCH.y + PITCH.h / 2 - 70, PITCH.y + PITCH.h / 2 + 70);
-  const ballSpeed = Math.hypot(ball.vx, ball.vy);
-  const incoming = ballSpeed > 420 && ((gk.team === 'home' && ball.vx < 0) || (gk.team === 'away' && ball.vx > 0));
+  // A shot is coming when the ball is closing on this goal and will cross the
+  // line soon — judged by time, not speed, so a rain-deadened ball still
+  // draws a dive and a fast one does not arrive before the keeper moves.
+  const closing = (gk.team === 'home' && ball.vx < 0) || (gk.team === 'away' && ball.vx > 0);
+  const distToLine = gk.team === 'home' ? ball.x - PITCH.x : PITCH.x + PITCH.w - ball.x;
+  const timeToLine = closing && Math.abs(ball.vx) > 60 ? distToLine / Math.abs(ball.vx) : Infinity;
+  const incoming = closing && timeToLine < 0.9 && dist(gk.x, gk.y, ball.x, ball.y) < 340;
   if (gk.diveTimer > 0) {
     gk.diveTimer -= dt;
     gk.x += gk.diveX * dt;
@@ -41,14 +48,15 @@ export function updateGoalkeeper(gk, ball, dt, difficulty) {
     return;
   }
   if (incoming && dist(gk.x, gk.y, ball.x, ball.y) < 260 * difficulty.gk + 120) {
-    // Dive across the shot's path.
+    // Dive across the shot's path, along the line: the keeper stays on his
+    // line while he dives, so a slow ball still meets him when it arrives.
     gk.diveTimer = 0.45;
     const t = clamp((ball.y - gk.y) / 120, -1, 1);
-    gk.diveX = -dir * 120;
+    gk.diveX = 0;
     gk.diveY = t * TUNING.gkDiveSpeed;
     return;
   }
-  const speed = TUNING.playerSpeed * 0.8;
+  const speed = TUNING.playerSpeed * 0.8 * gkFactor(gk);
   moveToward(gk, lineX, targetY, speed, dt);
 }
 
@@ -68,8 +76,10 @@ export function updateOutfieldAI(p, ctx, dt) {
     const presser = nearestPlayer(players, team === 'home' ? 'away' : 'home', p.x, p.y);
     const pressed = presser && dist(presser.x, presser.y, p.x, p.y) < 70;
     if (dGoal < difficulty.shootRange && Math.abs(p.y - (PITCH.y + PITCH.h / 2)) < 230) {
-      const aim = angleTo(p.x, p.y, oppGoal.x + (team === 'home' ? 8 : -8), oppGoal.y + (Math.random() - 0.5) * 50);
-      launchShot(ball, aim, TUNING.shotBase + 260, 0.6);
+      const spread = weatherFor(ctx.weatherKey || 'clear').spread;
+      const aim = angleTo(p.x, p.y, oppGoal.x + (team === 'home' ? 8 : -8), oppGoal.y + (Math.random() - 0.5) * (50 + spread));
+      // A better shooter strikes it harder.
+      launchShot(ball, aim, (TUNING.shotBase + 260) * shotFactor(p), 0.6);
       p.hasBall = false;
       ctx.onShot(team);
       return;
@@ -130,7 +140,8 @@ export function passToBestTeammate(passer, players, ball, ctx) {
     if (score > bestScore) { bestScore = score; best = t; }
   }
   if (!best) return false;
-  const error = ctx.difficulty.passError * (passer.stamina < 30 ? 2 : 1);
+  // A better passer sprays the ball less.
+  const error = ctx.difficulty.passError * passFactor(passer) * (passer.stamina < 30 ? 2 : 1);
   const lead = 0.35; // lead the receiver's run
   const tx = best.x + (best.x - passer.x) * lead * 0.3 + (Math.random() - 0.5) * 90 * error * 4;
   const ty = best.y + (Math.random() - 0.5) * 90 * error * 4;
@@ -138,6 +149,6 @@ export function passToBestTeammate(passer, players, ball, ctx) {
   const d = dist(passer.x, passer.y, tx, ty);
   kickBall(ball, ang, Math.min(TUNING.passSpeed, 300 + d * 0.9), passer);
   passer.hasBall = false;
-  ctx.onPass(passer.team, true);
+  ctx.onPass(passer.team, true, passer);
   return true;
 }

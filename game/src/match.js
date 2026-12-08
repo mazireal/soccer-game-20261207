@@ -12,8 +12,12 @@ import {
 } from './physics.js';
 import { updateGoalkeeper, updateOutfieldAI, passToBestTeammate } from './ai.js';
 import { SoundBank } from './audio.js';
+import { RATINGS, shotFactor } from './ratings.js';
+import { weatherFor } from './conditions.js';
+import { makeCup, applyOpponent, restoreAlborz, advanceCup, cupStageLabel } from './cup.js';
+import { makeShootout, userKick, shootoutScore } from './shootout.js';
 
-export const SCREENS = { MENU: 'menu', PLAY: 'play', GOAL: 'goal', HALF: 'half', FULL: 'full', PAUSED: 'paused' };
+export const SCREENS = { MENU: 'menu', PLAY: 'play', GOAL: 'goal', HALF: 'half', FULL: 'full', PAUSED: 'paused', SHOOTOUT: 'shootout' };
 
 const PLAYER_NAMES = {
   home: ['Arman', 'Kian', 'Soroush', 'Mehrab', 'Nima'],
@@ -29,6 +33,11 @@ export class Match {
     this.difficultyKey = 'amateur';
     this.difficulty = DIFFICULTY.amateur;
     this.formationKey = 'balanced';
+    this.modeKey = 'single';    // 'single' | 'cup'
+    this.weatherKey = 'clear';  // 'clear' | 'rain' | 'wind'
+    this.cup = null;            // a cup run, once the user picks Cup Run
+    this.shootout = null;       // a penalty shootout, once a draw needs one
+    this.lastPasser = null;     // the last player who passed, for assists
     this.clock = 0;             // game-minutes elapsed in the current half
     this.half = 1;
     this.score = { home: 0, away: 0 };
@@ -61,6 +70,7 @@ export class Match {
         const role = i === 0 ? 'gk' : 'out';
         const p = makePlayer(key, i + 1, role, 0, 0);
         p.name = PLAYER_NAMES[key][i];
+        p.rating = RATINGS[key][i];
         this.players.push(p);
       }
     }
@@ -96,6 +106,14 @@ export class Match {
     this.stats = freshStats();
     this.possessionTime = { home: 0, away: 0 };
     this.fullTime = null;
+    this.shootout = null;
+    this.lastPasser = null;
+    // A cup tie plays against the cup's current opponent, in their kit.
+    if (this.modeKey === 'cup' && this.cup) applyOpponent(this, this.cup.opponent);
+    else restoreAlborz(this);
+    for (const p of this.players) {
+      p.goalsScored = 0; p.assists = 0; p.goalsAt = [];
+    }
     this.resetPositions('home');
     this.sounds.ensure();
     this.sounds.whistle(1);
@@ -112,6 +130,17 @@ export class Match {
 
   setDifficulty(key) { this.difficultyKey = key; this.difficulty = DIFFICULTY[key]; }
   setFormation(key) { this.formationKey = key; }
+  setWeather(key) { this.weatherKey = key; }
+  setMode(key) {
+    this.modeKey = key;
+    if (key === 'cup' && !this.cup) this.cup = makeCup();
+    if (key === 'single') { this.cup = null; restoreAlborz(this); }
+  }
+
+  // The match minute right now, 1..90, for the scorers list.
+  matchMinute() {
+    return Math.min(90, Math.floor(this.clock + (this.half - 1) * HALF_MINUTES) + 1);
+  }
 
   clockText() {
     const total = this.clock + (this.half - 1) * HALF_MINUTES;
@@ -126,7 +155,9 @@ export class Match {
     const passer = this.carrier;
     const ok = passToBestTeammate(passer, this.players, this.ball, {
       difficulty: this.difficulty,
-      onPass: (team, done) => { if (done) this.stats.passes[team]++; },
+      onPass: (team, done, who) => {
+        if (done) { this.stats.passes[team]++; this.lastPasser = who || passer; }
+      },
     });
     if (ok) this.sounds.kick(0.4);
   }
@@ -137,9 +168,12 @@ export class Match {
     const goalY = PITCH.y + PITCH.h / 2;
     const gx = PITCH.x + PITCH.w + 6;
     const tx = targetX ?? gx;
-    const ty = targetY ?? goalY + (this.random() - 0.5) * 70;
+    // Wind and rain spray a shot: the weather adds to the aim's wobble.
+    const spread = weatherFor(this.weatherKey).spread;
+    const ty = targetY ?? goalY + (this.random() - 0.5) * (70 + spread);
     const aim = angleTo(shooter.x, shooter.y, tx, ty);
-    const power = TUNING.shotBase + TUNING.shotCharge * charge;
+    // A better shooter strikes it harder.
+    const power = (TUNING.shotBase + TUNING.shotCharge * charge) * shotFactor(shooter);
     launchShot(this.ball, aim, power, charge);
     shooter.hasBall = false;
     this.carrier = null;
@@ -161,6 +195,10 @@ export class Match {
       this.updateCrowd(dt);
       this.handleMenuClick(input);
       return;
+    }
+    if (this.screen === SCREENS.SHOOTOUT) {
+      this.updateCrowd(dt);
+      return; // clicks arrive through takePenaltyKick, from the menu buttons
     }
     if (this.paused) {
       const edges = input.consumeEdges();
@@ -199,9 +237,10 @@ export class Match {
       carrier: this.carrier,
       difficulty: this.difficulty,
       formationKey: this.formationKey,
+      weatherKey: this.weatherKey,
       controlled: this.controlled,
       onShot: (team) => { this.stats.shots[team]++; },
-      onPass: (team, done) => { if (done) this.stats.passes[team]++; },
+      onPass: (team, done, who) => { if (done) { this.stats.passes[team]++; if (who) this.lastPasser = who; } },
     };
     for (const p of this.players) {
       if (p.role === 'gk') updateGoalkeeper(p, this.ball, dt, this.difficulty);
@@ -234,7 +273,9 @@ export class Match {
       this.ball.lastTouch = c;
       if (this.screen === SCREENS.PLAY) this.possessionTime[c.team] += dt;
     } else {
-      updateBall(this.ball, dt);
+      // The weather rides on the free ball: rain kills the roll, wind pushes it.
+      const weather = weatherFor(this.weatherKey);
+      updateBall(this.ball, dt, { frictionMul: weather.friction, wind: weather.wind });
       this.checkBallPickup();
     }
 
@@ -345,7 +386,15 @@ export class Match {
     this.stats.goals[team]++;
     const scorer = this.ball.lastTouch;
     this.lastScorer = scorer;
-    if (scorer) scorer.goalsScored = (scorer.goalsScored || 0) + 1;
+    if (scorer) {
+      scorer.goalsScored = (scorer.goalsScored || 0) + 1;
+      scorer.goalsAt.push(`${this.matchMinute()}'`);
+      // The passer gets the assist, when the goal came off a pass.
+      if (this.lastPasser && this.lastPasser !== scorer && this.lastPasser.team === team) {
+        this.lastPasser.assists = (this.lastPasser.assists || 0) + 1;
+      }
+      this.lastPasser = null;
+    }
     this.crowdExcitement = 1;
     this.screen = SCREENS.GOAL;
     this.goalBanner = {
@@ -412,21 +461,63 @@ export class Match {
   }
 
   endMatch() {
-    this.screen = SCREENS.FULL;
     this.banner = null; // no banner may freeze over the full-time stats
     this.goalBanner = null;
     this.sounds.whistle(3);
+    this.stats.possession.home = Math.round(100 * this.possessionTime.home / Math.max(0.01, this.possessionTime.home + this.possessionTime.away));
+    this.stats.possession.away = 100 - this.stats.possession.home;
+    // A draw after 90 minutes is settled from the spot.
+    if (this.score.home === this.score.away) {
+      this.screen = SCREENS.SHOOTOUT;
+      this.shootout = makeShootout(this.random);
+      this.sounds.cheer(1.5);
+      return;
+    }
+    this.finishFullTime(this.score.home > this.score.away ? 'home' : 'away', null);
+  }
+
+  // One penalty kick, taken by the user, then Alborz's answer at once.
+  takePenaltyKick(corner) {
+    if (!this.shootout || this.shootout.phase !== 'user') return;
+    userKick(this.shootout, corner);
+    this.sounds.kick(0.5);
+    if (this.shootout.phase === 'done') this.sounds.cheer(2.0);
+  }
+
+  // The shootout is over: settle the match on its winner.
+  finishShootout() {
+    if (!this.shootout || this.shootout.phase !== 'done') return;
+    this.screen = SCREENS.FULL;
+    this.finishFullTime(this.shootout.winner, this.shootout);
+  }
+
+  // Fill the full-time receipt: winner, Man of the Match, the cup line and
+  // the shootout score when the match was settled from the spot.
+  finishFullTime(winner, shootout) {
+    this.screen = SCREENS.FULL;
     const home = this.players.filter((p) => p.team === 'home');
     const motm = home.concat(this.players.filter((p) => p.team === 'away'))
       .sort((a, b) => (b.goalsScored || 0) - (a.goalsScored || 0))[0];
-    const winner = this.score.home > this.score.away ? 'home' : this.score.away > this.score.home ? 'away' : null;
+    let cupLine = '';
+    if (this.modeKey === 'cup' && this.cup) cupLine = advanceCup(this, winner === 'home');
+    let result;
+    if (shootout) {
+      const s = shootoutScore(shootout);
+      result = `${TEAMS[winner].name} win ${s.home}–${s.away} on penalties!`;
+    } else if (this.modeKey === 'cup' && this.cup) {
+      if (this.cup.stage === 'final') result = `${TEAMS[winner].name} are through to the CUP FINAL!`;
+      else if (this.cup.stage === 'won') result = `${TEAMS[winner].name} lift the Caspian Cup!`;
+      else result = `${TEAMS[winner].name} win the match.`;
+    } else {
+      result = `${TEAMS[winner].name} lift the Caspian Cup!`;
+    }
     this.fullTime = {
       winner,
       motm: this.lastScorer || motm,
-      result: winner ? `${TEAMS[winner].name} lift the Caspian Cup!` : 'A draw after 90 minutes — honours even on the Caspian coast.',
+      result,
+      shootout: shootout ? shootoutScore(shootout) : null,
+      cupLine,
     };
-    this.stats.possession.home = Math.round(100 * this.possessionTime.home / Math.max(0.01, this.possessionTime.home + this.possessionTime.away));
-    this.stats.possession.away = 100 - this.stats.possession.home;
   }
 
   updateCrowd(dt) {

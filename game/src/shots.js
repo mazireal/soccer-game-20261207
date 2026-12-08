@@ -13,21 +13,27 @@ export function applyShot(match, name, seed = 7) {
   if (name === 'menu') {
     match.screen = SCREENS.MENU;
     match.formationKey = 'attack';
+    // The menu shows the cup run picked and rain falling on the coast.
+    match.setMode('cup');
+    match.setWeather('rain');
     match.resetPositions('home');
     finish(match);
     return;
   }
 
   if (name === 'cover') {
-    // Dense mid-match scene: 2–1, 67:23, ball travelling toward the box, both teams committed.
+    // Dense mid-match scene: 3–2, 81:04, rain on the pitch, a cup semi-final,
+    // the ball travelling toward the box, both teams committed.
     match.screen = SCREENS.PLAY;
+    match.setMode('cup');
+    match.setWeather('rain');
     match.half = 2;
-    match.clock = 67 + 23 / 60 - HALF_MINUTES; // clock counts within the half
-    match.score = { home: 2, away: 1 };
-    match.stats.shots = { home: 9, away: 6 };
-    match.stats.passes = { home: 74, away: 61 };
-    match.stats.tackles = { home: 11, away: 9 };
-    match.stats.goals = { home: 2, away: 1 };
+    match.clock = 81 + 4 / 60 - HALF_MINUTES; // clock counts within the half
+    match.score = { home: 3, away: 2 };
+    match.stats.shots = { home: 13, away: 9 };
+    match.stats.passes = { home: 96, away: 74 };
+    match.stats.tackles = { home: 14, away: 11 };
+    match.stats.goals = { home: 3, away: 2 };
     stageCoverPositions(match, random);
     // The shot is already away: a rising ball mid-flight toward the goal, trail showing.
     match.ball.x = 960;
@@ -42,19 +48,24 @@ export function applyShot(match, name, seed = 7) {
   }
 
   if (name === 'goal') {
-    // The moment after a goal: 3–1, 78:12, scorer celebrating, crowd on its feet.
+    // The moment after a goal: 3–2, 78:12, scorer celebrating, crowd on its feet.
     match.screen = SCREENS.GOAL;
     match.half = 2;
     match.clock = 78 + 12 / 60 - HALF_MINUTES; // clock counts within the half
-    match.score = { home: 3, away: 1 };
-    match.stats.shots = { home: 12, away: 7 };
-    match.stats.passes = { home: 88, away: 70 };
-    match.stats.tackles = { home: 13, away: 10 };
-    match.stats.goals = { home: 3, away: 1 };
+    match.score = { home: 3, away: 2 };
+    match.stats.shots = { home: 13, away: 8 };
+    match.stats.passes = { home: 96, away: 74 };
+    match.stats.tackles = { home: 14, away: 11 };
+    match.stats.goals = { home: 3, away: 2 };
     stageGoalPositions(match, random);
     const scorer = match.players.find((p) => p.team === 'home' && p.number === 4);
     match.lastScorer = scorer;
-    match.goalBanner = { text: 'GOAL! SHOMAL 3–1', sub: `${scorer.name} scores for Shomal Stars`, timer: 999 };
+    scorer.goalsScored = 2;
+    scorer.goalsAt = ["23'", "78'"];
+    const second = match.players.find((p) => p.team === 'home' && p.number === 2);
+    second.goalsScored = 1;
+    second.goalsAt = ["51'"];
+    match.goalBanner = { text: 'GOAL! SHOMAL 3–2', sub: `${scorer.name} scores for Shomal Stars`, timer: 999 };
     match.ball.x = PITCH.x + PITCH.w + GOAL.depth - 6;
     match.ball.y = PITCH.y + PITCH.h / 2 + 8;
     match.ball.vx = 0;
@@ -64,23 +75,41 @@ export function applyShot(match, name, seed = 7) {
   }
 
   if (name === 'fulltime') {
-    // The final whistle: 3–1, full stats grid and Man of the Match.
+    // The final whistle of the cup final: 2–2 after 90 minutes, won 4–3 on
+    // penalties — the full receipt: scorers, ratings, shootout, champions.
     match.screen = SCREENS.FULL;
+    match.setMode('cup');
+    match.cup = { stage: 'won', opponent: 'gorgan', otherSemi: 'Gorgan Greens 2–1 Sari Sailors' };
     match.half = 2;
     match.clock = 45;
-    match.score = { home: 3, away: 1 };
+    match.score = { home: 2, away: 2 };
     match.stats = {
-      goals: { home: 3, away: 1 },
-      shots: { home: 14, away: 8 },
-      passes: { home: 112, away: 87 },
-      tackles: { home: 16, away: 12 },
-      possession: { home: 58, away: 42 },
+      goals: { home: 2, away: 2 },
+      shots: { home: 15, away: 9 },
+      passes: { home: 118, away: 90 },
+      tackles: { home: 17, away: 13 },
+      possession: { home: 57, away: 43 },
     };
     const motm = match.players.find((p) => p.team === 'home' && p.number === 4);
+    motm.goalsScored = 2;
+    motm.goalsAt = ["34'", "71'"];
+    const kian = match.players.find((p) => p.team === 'home' && p.number === 2);
+    kian.goalsScored = 0;
+    kian.assists = 1;
+    const soroush = match.players.find((p) => p.team === 'home' && p.number === 3);
+    soroush.assists = 1;
+    const pejman = match.players.find((p) => p.team === 'away' && p.number === 4);
+    pejman.goalsScored = 1;
+    pejman.goalsAt = ["12'"];
+    const farhad = match.players.find((p) => p.team === 'away' && p.number === 3);
+    farhad.goalsScored = 1;
+    farhad.goalsAt = ["66'"];
     match.fullTime = {
       winner: 'home',
       motm,
-      result: 'Shomal Stars lift the Caspian Cup!',
+      result: 'Shomal Stars win 4–3 on penalties — CUP CHAMPIONS!',
+      shootout: { home: 4, away: 3 },
+      cupLine: 'CUP CHAMPIONS! Shomal Stars lift the Caspian Cup!',
     };
     match.resetPositions('home');
     finish(match);
